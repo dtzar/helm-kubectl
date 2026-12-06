@@ -6,6 +6,7 @@
 
 Supported tags and release links
 
+* [4.3.3](https://github.com/dtzar/helm-kubectl/releases/tag/4.3.3) - helm v4.3.3, kubectl v1.37.3, alpine 3.24
 * [4.3.2](https://github.com/dtzar/helm-kubectl/releases/tag/4.3.2) - helm v4.3.2, kubectl v1.37.3, alpine 3.24
 * [4.3.0](https://github.com/dtzar/helm-kubectl/releases/tag/4.3.0) - helm v4.3.0, kubectl v1.37.0, alpine 3.24
 * [4.2.4](https://github.com/dtzar/helm-kubectl/releases/tag/4.2.4) - helm v4.2.4, kubectl v1.37.0, alpine 3.24
