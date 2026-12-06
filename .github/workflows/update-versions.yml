@@ -19,9 +19,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: ${{ github.workflow }}
-
 jobs:
   update-versions:
     # Scheduled runs only in this repository; forks can still run it by hand.
