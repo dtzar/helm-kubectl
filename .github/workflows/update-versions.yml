@@ -1,8 +1,8 @@
 name: Update tool versions
 
 # Looks for new stable releases of helm, kubectl and yq every day. When it
-# finds one, it bumps .env (and, for a new helm, the README's list of tags),
-# test-builds the image and opens a pull request, or updates the open one.
+# finds one, it bumps .env (and, for a new helm, the README's list of tags)
+# and opens a pull request, or updates the open one.
 #
 # With the default GITHUB_TOKEN, the repository must allow GitHub Actions to
 # create pull requests (Settings > Actions > General > Workflow permissions),
@@ -136,19 +136,11 @@ jobs:
               echo "Helm is unchanged, so the README's list of supported tags was left as it is."
             fi
             echo
-            echo "The image was test-built for linux/amd64 with these versions by the [$GITHUB_WORKFLOW]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) workflow."
+            echo "Opened by the [$GITHUB_WORKFLOW]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) workflow."
           } > "$body"
           cat "$body" >> "$GITHUB_STEP_SUMMARY"
 
-          {
-            echo "changed=true"
-            echo "title=$title"
-          } >> "$GITHUB_OUTPUT"
-
-      # Builds for linux/amd64 only; ci builds every platform once it runs.
-      - name: Test-build the image with the new versions
-        if: steps.versions.outputs.changed == 'true'
-        run: make docker_build DOCKER_TAG=update-versions-test
+          echo "title=$title" >> "$GITHUB_OUTPUT"
 
       - name: Create or update the pull request
         uses: peter-evans/create-pull-request@v8
