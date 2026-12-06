@@ -1,0 +1,151 @@
+name: Update tool versions
+
+# Looks for new stable releases of helm, kubectl and yq every day. When it
+# finds one, it bumps .env (and, for a new helm, the README's list of tags)
+# and opens a pull request, or updates the open one.
+#
+# The repository must allow GitHub Actions to create pull requests (Settings >
+# Actions > General > Workflow permissions). Pull requests opened with the
+# default GITHUB_TOKEN don't trigger the ci workflow: close and reopen one to
+# run ci.
+
+on:
+  schedule:
+    - cron: "23 6 * * *" # daily at 06:23 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  update-versions:
+    # Scheduled runs only in this repository; forks can still run it by hand.
+    if: github.repository == 'dtzar/helm-kubectl' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Check for new releases
+        id: versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          env_get() { sed -n "s/^$1=//p" .env; }
+
+          # Highest stable release (vX.Y.Z, not a draft or prerelease) of a
+          # GitHub repository. Sorted by version, not date: helm still
+          # publishes 3.x patches after 4.x releases.
+          latest_release() {
+            gh api "repos/$1/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+              sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | sort -V | tail -n 1
+          }
+
+          # Look everything up before changing anything.
+          helm=$(latest_release helm/helm)
+          # stable.txt is the official pointer to the latest stable Kubernetes release.
+          kubectl=$(curl -fsSL https://dl.k8s.io/release/stable.txt | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')
+          yq=$(latest_release mikefarah/yq)
+          for tool in helm kubectl yq; do
+            if [[ ! ${!tool} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Could not find the latest $tool release"
+              exit 1
+            fi
+          done
+
+          changes=()
+          rows=()
+          # bump <tool> <.env variable> <latest version> <repository with the release notes>
+          bump() {
+            local tool=$1 var=$2 new=$3 repo=$4 old
+            old=$(env_get "$var")
+            if [[ ! $old =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Could not read $var from .env"
+              exit 1
+            fi
+            # Never downgrade: only move to a higher version.
+            if [[ $(printf '%s\n' "$old" "$new" | sort -V | tail -n 1) == "$old" ]]; then
+              echo "$tool $old is up to date (latest release: $new)"
+              return
+            fi
+            echo "$tool: $old -> $new"
+            sed -i "s/^$var=.*/$var=$new/" .env
+            changes+=("$tool $new")
+            rows+=("| $tool | $old | $new | [v$new](https://github.com/$repo/releases/tag/v$new) |")
+          }
+          old_helm=$(env_get HELM_VERSION)
+          bump helm HELM_VERSION "$helm" helm/helm
+          bump kubectl KUBE_VERSION "$kubectl" kubernetes/kubernetes
+          bump yq YQ_VERSION "$yq" mikefarah/yq
+
+          # The pull request step always runs, so that it can close a pull
+          # request that is no longer needed, and it needs a body file.
+          body=$RUNNER_TEMP/pr-body.md
+          : > "$body"
+          if (( ${#changes[@]} == 0 )); then
+            echo "Everything is up to date." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Image releases are named after the helm version, so a new helm
+          # gets an entry at the top of the README's list of supported tags.
+          helm_bumped=false
+          if [[ $(env_get HELM_VERSION) != "$old_helm" ]]; then
+            helm_bumped=true
+            if ! grep -qF "/releases/tag/$helm)" README.md; then
+              alpine=$(sed -nE 's/^FROM alpine:([0-9]+\.[0-9]+).*/\1/p' Dockerfile)
+              [[ $alpine ]] || { echo "::error::Could not read the alpine version from the Dockerfile"; exit 1; }
+              ENTRY="* [$helm]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$helm) - helm v$helm, kubectl v$(env_get KUBE_VERSION), alpine $alpine" \
+                awk '/^Supported tags/ { list = 1 }
+                     list && !done && /^\* \[/ { print ENVIRON["ENTRY"]; done = 1 }
+                     { print }
+                     END { exit !done }' README.md > "$RUNNER_TEMP/README.md" ||
+                { echo "::error::Could not find the list of supported tags in README.md"; exit 1; }
+              mv "$RUNNER_TEMP/README.md" README.md
+            fi
+          fi
+
+          case ${#changes[@]} in
+            1) title=${changes[0]} ;;
+            2) title="${changes[0]} and ${changes[1]}" ;;
+            *) title="${changes[0]}, ${changes[1]} and ${changes[2]}" ;;
+          esac
+
+          {
+            echo "Updates the tool versions in \`.env\`:"
+            echo
+            echo "| Tool | From | To | Release notes |"
+            echo "| --- | --- | --- | --- |"
+            printf '%s\n' "${rows[@]}"
+            echo
+            if [[ $helm_bumped == true ]]; then
+              echo "After merging, publish release \`$helm\` to push the versioned image tags."
+            else
+              echo "Helm is unchanged, so the README's list of supported tags was left as it is."
+            fi
+            echo
+            echo "Opened by the [$GITHUB_WORKFLOW]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) workflow."
+          } > "$body"
+          cat "$body" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update the pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: automation/update-versions
+          delete-branch: true
+          add-paths: |
+            .env
+            README.md
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          commit-message: ${{ steps.versions.outputs.title }}
+          title: ${{ steps.versions.outputs.title }}
+          body-path: ${{ runner.temp }}/pr-body.md
+          labels: dependencies
