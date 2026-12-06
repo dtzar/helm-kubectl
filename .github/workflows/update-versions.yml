@@ -4,13 +4,10 @@ name: Update tool versions
 # finds one, it bumps .env (and, for a new helm, the README's list of tags)
 # and opens a pull request, or updates the open one.
 #
-# With the default GITHUB_TOKEN, the repository must allow GitHub Actions to
-# create pull requests (Settings > Actions > General > Workflow permissions),
-# and the pull requests it opens don't trigger the ci workflow: close and
-# reopen one to run ci. To avoid both, add an UPDATE_VERSIONS_TOKEN secret
-# holding a personal access token that can push to this repository and open
-# pull requests (fine-grained with contents and pull requests read and write
-# access, or classic with the public_repo scope).
+# The repository must allow GitHub Actions to create pull requests (Settings >
+# Actions > General > Workflow permissions). Pull requests opened with the
+# default GITHUB_TOKEN don't trigger the ci workflow: close and reopen one to
+# run ci.
 
 on:
   schedule:
@@ -142,7 +139,6 @@ jobs:
       - name: Create or update the pull request
         uses: peter-evans/create-pull-request@v8
         with:
-          token: ${{ secrets.UPDATE_VERSIONS_TOKEN || secrets.GITHUB_TOKEN }}
           branch: automation/update-versions
           delete-branch: true
           add-paths: |
