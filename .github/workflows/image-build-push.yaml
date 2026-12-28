@@ -37,6 +37,9 @@ jobs:
           images: |
             dtzar/helm-kubectl
             ghcr.io/dtzar/helm-kubectl
+          # A release of an older helm line (e.g. 3.x) must not move latest.
+          flavor: |
+            latest=${{ github.ref_name == env.HELM_VERSION && 'auto' || 'false' }}
           tags: |
             type=raw,value=latest,enable=${{ endsWith(github.ref, github.event.repository.default_branch) }}
             type=ref,event=branch
@@ -73,9 +76,10 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/386,linux/ppc64le,linux/s390x
           no-cache: true
+          # Releases are named after their helm version, so build the tagged one.
           build-args: |
             KUBE_VERSION=${{ env.KUBE_VERSION }}
-            HELM_VERSION=${{ env.HELM_VERSION }}
+            HELM_VERSION=${{ github.ref_type == 'tag' && github.ref_name || env.HELM_VERSION }}
             YQ_VERSION=${{ env.YQ_VERSION }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
