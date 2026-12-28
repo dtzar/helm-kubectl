@@ -17,7 +17,11 @@ on:
       - ".github/dependabot.yml"
   workflow_dispatch:
   release:
-    types: [published, edited]
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write # push to ghcr.io
 
 jobs:
   build-and-push-images:
@@ -32,11 +36,14 @@ jobs:
       -
         name: Docker meta
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: |
             dtzar/helm-kubectl
             ghcr.io/dtzar/helm-kubectl
+          # A release of an older helm line (e.g. 3.x) must not move latest.
+          flavor: |
+            latest=${{ github.ref_name == env.HELM_VERSION && 'auto' || 'false' }}
           tags: |
             type=raw,value=latest,enable=${{ endsWith(github.ref, github.event.repository.default_branch) }}
             type=ref,event=branch
@@ -46,36 +53,37 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
       - 
         name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
       -
         name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       -
         name: Login to DockerHub
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3 
+        uses: docker/login-action@v4 
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
       -
         name: Login to GitHub Container Registry
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3 
+        uses: docker/login-action@v4 
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
       -
         name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: ${{ github.event_name != 'pull_request' }}
           platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/386,linux/ppc64le,linux/s390x
           no-cache: true
+          # Releases are named after their helm version, so build the tagged one.
           build-args: |
             KUBE_VERSION=${{ env.KUBE_VERSION }}
-            HELM_VERSION=${{ env.HELM_VERSION }}
+            HELM_VERSION=${{ github.ref_type == 'tag' && github.ref_name || env.HELM_VERSION }}
             YQ_VERSION=${{ env.YQ_VERSION }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
